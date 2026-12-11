@@ -18,6 +18,7 @@ import com.audiobookshelf.app.device.DeviceManager
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.audiobookshelf.app.player.PLAYMETHOD_LOCAL
+import com.audiobookshelf.app.player.ArtworkProvider
 import java.io.File
 import java.util.*
 
@@ -184,7 +185,7 @@ class LocalLibraryItem(
     val mediaDescriptionBuilder = MediaDescriptionCompat.Builder()
       .setMediaId(id)
       .setTitle(title)
-      .setIconUri(coverUri)
+      .setIconUri(if (coverContentUrl != null) ArtworkProvider.localCoverUri(id) else coverUri)
       .setSubtitle(authorName)
       .setExtras(extras)
 

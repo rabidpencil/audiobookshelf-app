@@ -8,6 +8,7 @@ import androidx.media.utils.MediaConstants
 import com.audiobookshelf.app.BuildConfig
 import com.audiobookshelf.app.R
 import com.audiobookshelf.app.device.DeviceManager
+import com.audiobookshelf.app.player.ArtworkProvider
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 
@@ -152,7 +153,7 @@ class LibraryItem(
     return MediaDescriptionCompat.Builder()
       .setMediaId(mediaId)
       .setTitle(itemTitle)
-      .setIconUri(getCoverUri())
+      .setIconUri(if (media.coverPath != null) ArtworkProvider.serverCoverUri(id) else getCoverUri())
       .setSubtitle(subtitle)
       .setExtras(extras)
       .build()

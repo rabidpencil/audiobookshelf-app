@@ -190,6 +190,18 @@ class PlaybackSession(
     return Uri.parse("$serverAddress/api/items/$libraryItemId/cover?token=${DeviceManager.token}")
   }
 
+  /** Cover art URI that Android Auto can load (served by [ArtworkProvider]) */
+  @JsonIgnore
+  fun getAndroidAutoArtworkUri(ctx: Context): Uri {
+    val localItem = localLibraryItem
+    if (localItem?.coverContentUrl != null) return ArtworkProvider.localCoverUri(localItem.id)
+    val serverItemId = libraryItemId
+    if (!isLocal && coverPath != null && !serverItemId.isNullOrEmpty()) {
+      return ArtworkProvider.serverCoverUri(serverItemId)
+    }
+    return getCoverUri(ctx)
+  }
+
   @JsonIgnore
   fun getContentUri(audioTrack: AudioTrack): Uri {
     if (isLocal) return Uri.parse(audioTrack.contentUrl) // Local content url
@@ -215,7 +227,8 @@ class PlaybackSession(
    */
   @JsonIgnore
   fun getMediaMetadataCompat(ctx: Context): MediaMetadataCompat {
-    val coverUri = getCoverUri(ctx)
+    // Android Auto can only load content:// / android.resource:// artwork
+    val coverUri = getAndroidAutoArtworkUri(ctx)
 
     val metadataBuilder =
             MediaMetadataCompat.Builder()
@@ -234,14 +247,13 @@ class PlaybackSession(
                             coverUri.toString()
                     )
 
+    metadataBuilder
+      .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, coverUri.toString())
+      .putString(MediaMetadataCompat.METADATA_KEY_ART_URI, coverUri.toString())
     if (resolvedCoverBitmap != null) {
       metadataBuilder
         .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, resolvedCoverBitmap)
         .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, resolvedCoverBitmap)
-    } else {
-      metadataBuilder
-        .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, coverUri.toString())
-        .putString(MediaMetadataCompat.METADATA_KEY_ART_URI, coverUri.toString())
     }
 
     return metadataBuilder.build()

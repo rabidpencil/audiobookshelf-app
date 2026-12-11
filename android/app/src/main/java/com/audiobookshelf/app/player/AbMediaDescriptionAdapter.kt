@@ -47,7 +47,7 @@ class AbMediaDescriptionAdapter (private val controller: MediaControllerCompat, 
       // `getCurrentLargeIcon` don't cause the bitmap to be recreated.
       currentIconUri = albumArtUri
 
-      if (currentIconUri.toString().startsWith("content://")) {
+      if (currentIconUri.toString().startsWith("content://") && !ArtworkProvider.isArtworkUri(currentIconUri)) {
         currentBitmap = if (Build.VERSION.SDK_INT < 28) {
           @Suppress("DEPRECATION")
           MediaStore.Images.Media.getBitmap(playerNotificationService.contentResolver, currentIconUri)

@@ -115,6 +115,12 @@
             android:name="android.support.FILE_PROVIDER_PATHS"
             android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Serves cover art to Android Auto as content:// URIs (it can't load http/https artwork) -->
+        <provider
+          android:name=".player.ArtworkProvider"
+          android:authorities="${applicationId}.artwork"
+          android:exported="true" />
     </application>
 
 </manifest>
