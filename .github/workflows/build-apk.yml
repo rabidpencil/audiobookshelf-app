@@ -36,8 +36,23 @@ jobs:
       - name: copy to Android project
         run: npx cap sync
 
+      - name: use fixed signing key (so new builds install as updates)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            echo "Using fixed signing key from DEBUG_KEYSTORE_BASE64"
+          else
+            echo "DEBUG_KEYSTORE_BASE64 not set - using a random debug key"
+          fi
+
       - name: build Android app
         run: ./android/gradlew assembleDebug -p android --no-daemon
+
+      - name: show signing key fingerprint
+        run: keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA256:" || true
 
       - name: rename apk
         working-directory: android/app/build/outputs/apk/debug/
