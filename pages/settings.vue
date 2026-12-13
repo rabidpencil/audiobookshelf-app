@@ -152,6 +152,13 @@
         <ui-text-input :value="downloadUsingCellularOption" readonly append-icon="expand_more" style="max-width: 200px" />
       </div>
     </div>
+    <div class="flex items-center py-3">
+      <div class="w-10 flex justify-center" @click="toggleAutoDownloadOnPlay">
+        <ui-toggle-switch v-model="settings.autoDownloadOnPlay" @input="saveSettings" />
+      </div>
+      <p class="pl-4">{{ $strings.LabelAutoDownloadOnPlay }}</p>
+      <span class="material-symbols text-xl ml-2" @click.stop="showInfo('autoDownloadOnPlay')">info</span>
+    </div>
     <div class="py-3 flex items-center">
       <p class="pr-4 w-36">{{ $strings.LabelStreamingUsingCellular }}</p>
       <div @click.stop="showStreamingUsingCellularOptions">
@@ -172,6 +179,13 @@
         <div @click.stop="showAndroidAutoBrowseSeriesSequenceOrderOptions">
           <ui-text-input :value="androidAutoBrowseSeriesSequenceOrderOption" readonly append-icon="expand_more" style="max-width: 200px" />
         </div>
+      </div>
+      <div class="flex items-center py-3">
+        <div class="w-10 flex justify-center" @click="toggleAndroidAutoChapterProgress">
+          <ui-toggle-switch v-model="settings.androidAutoChapterProgress" @input="saveSettings" />
+        </div>
+        <p class="pl-4">{{ $strings.LabelAndroidAutoChapterProgress }}</p>
+        <span class="material-symbols text-xl ml-2" @click.stop="showInfo('androidAutoChapterProgress')">info</span>
       </div>
     </template>
 
@@ -223,7 +237,9 @@ export default {
         downloadUsingCellular: 'ALWAYS',
         streamingUsingCellular: 'ALWAYS',
         androidAutoBrowseLimitForGrouping: 100,
-        androidAutoBrowseSeriesSequenceOrder: 'ASC'
+        androidAutoBrowseSeriesSequenceOrder: 'ASC',
+        autoDownloadOnPlay: false,
+        androidAutoChapterProgress: false
       },
       theme: 'dark',
       lockCurrentOrientation: false,
@@ -259,6 +275,14 @@ export default {
         androidAutoBrowseLimitForGrouping: {
           name: this.$strings.LabelAndroidAutoBrowseLimitForGrouping,
           message: this.$strings.LabelAndroidAutoBrowseLimitForGroupingHelp
+        },
+        autoDownloadOnPlay: {
+          name: this.$strings.LabelAutoDownloadOnPlay,
+          message: this.$strings.LabelAutoDownloadOnPlayHelp
+        },
+        androidAutoChapterProgress: {
+          name: this.$strings.LabelAndroidAutoChapterProgress,
+          message: this.$strings.LabelAndroidAutoChapterProgressHelp
         }
       },
       hapticFeedbackItems: [
@@ -607,6 +631,14 @@ export default {
       this.settings.enableAltView = !this.settings.enableAltView
       this.saveSettings()
     },
+    toggleAutoDownloadOnPlay() {
+      this.settings.autoDownloadOnPlay = !this.settings.autoDownloadOnPlay
+      this.saveSettings()
+    },
+    toggleAndroidAutoChapterProgress() {
+      this.settings.androidAutoChapterProgress = !this.settings.androidAutoChapterProgress
+      this.saveSettings()
+    },
     toggleAllowSeekingOnMediaControls() {
       this.settings.allowSeekingOnMediaControls = !this.settings.allowSeekingOnMediaControls
       this.saveSettings()
@@ -671,6 +703,8 @@ export default {
 
       this.settings.androidAutoBrowseLimitForGrouping = deviceSettings.androidAutoBrowseLimitForGrouping
       this.settings.androidAutoBrowseSeriesSequenceOrder = deviceSettings.androidAutoBrowseSeriesSequenceOrder || 'ASC'
+      this.settings.autoDownloadOnPlay = !!deviceSettings.autoDownloadOnPlay
+      this.settings.androidAutoChapterProgress = !!deviceSettings.androidAutoChapterProgress
     },
     async init() {
       this.loading = true

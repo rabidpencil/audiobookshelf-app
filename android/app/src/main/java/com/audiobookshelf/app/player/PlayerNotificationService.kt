@@ -32,6 +32,7 @@ import com.audiobookshelf.app.R
 import com.audiobookshelf.app.data.*
 import com.audiobookshelf.app.data.DeviceInfo
 import com.audiobookshelf.app.device.DeviceManager
+import com.audiobookshelf.app.services.LibraryItemDownloadStarter
 import com.audiobookshelf.app.managers.DbManager
 import com.audiobookshelf.app.managers.SleepTimerManager
 import com.audiobookshelf.app.media.MediaManager
@@ -197,6 +198,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
 
     Log.d(tag, "onDestroy")
+    chapterProgressHandler.removeCallbacksAndMessages(null)
     isStarted = false
     isClosed = true
     DeviceManager.widgetUpdater?.onPlayerChanged(this)
@@ -308,7 +310,20 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // player's own state on media item transitions/timeline changes, dropping the cover art
     // bitmap that PlaybackSession.resolveCoverBitmapAsync resolves separately.
     mediaSessionConnector.setMediaMetadataProvider { _ ->
-      currentPlaybackSession?.getMediaMetadataCompat(ctx) ?: MediaMetadataCompat.Builder().build()
+      val metadata =
+              currentPlaybackSession?.getMediaMetadataCompat(ctx)
+                      ?: MediaMetadataCompat.Builder().build()
+      val chapterBounds = getChapterProgressBounds()
+      if (chapterBounds != null) {
+        MediaMetadataCompat.Builder(metadata)
+                .putLong(
+                        MediaMetadataCompat.METADATA_KEY_DURATION,
+                        chapterBounds.second - chapterBounds.first
+                )
+                .build()
+      } else {
+        metadata
+      }
     }
     val queueNavigator: TimelineQueueNavigator =
             object : TimelineQueueNavigator(mediaSession) {
@@ -383,6 +398,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     initializeMPlayer()
     currentPlayer = mPlayer
+    chapterProgressHandler.post(chapterProgressTick)
   }
 
   private fun initializeMPlayer() {
@@ -414,7 +430,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // attach player to playerNotificationManager
     playerNotificationManager.setPlayer(mPlayer)
 
-    mediaSessionConnector.setPlayer(mPlayer)
+    mediaSessionConnector.setPlayer(sessionPlayer(mPlayer))
   }
 
   /*
@@ -463,11 +479,12 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     if (playbackSession.mediaPlayer == PLAYER_CAST) {
       // If cast-player is the first player to be used
-      mediaSessionConnector.setPlayer(castPlayer)
+      mediaSessionConnector.setPlayer(sessionPlayer(castPlayer))
       playerNotificationManager.setPlayer(castPlayer)
     }
 
     currentPlaybackSession = playbackSession
+    LibraryItemDownloadStarter.autoDownloadOnPlay(ctx, playbackSession)
     DeviceManager.setLastPlaybackSession(
             playbackSession
     ) // Save playback session to use when app is closed
@@ -730,13 +747,13 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     currentPlayer =
             if (useCastPlayer) {
               Log.d(tag, "switchToPlayer: Using Cast Player " + castPlayer?.deviceInfo)
-              mediaSessionConnector.setPlayer(castPlayer)
+              mediaSessionConnector.setPlayer(sessionPlayer(castPlayer))
               playerNotificationManager.setPlayer(castPlayer)
               setMediaSessionToCastVolume()
               castPlayer as CastPlayer
             } else {
               Log.d(tag, "switchToPlayer: Using ExoPlayer")
-              mediaSessionConnector.setPlayer(mPlayer)
+              mediaSessionConnector.setPlayer(sessionPlayer(mPlayer))
               playerNotificationManager.setPlayer(mPlayer)
               setMediaSessionToLocalVolume()
               mPlayer
@@ -825,6 +842,43 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   fun getCurrentBookChapter(): BookChapter? {
     return currentPlaybackSession?.getChapterForTime(this.getCurrentTime())
   }
+
+  /**
+   * Start and end (ms, book time) of the current chapter when the "chapter progress" setting
+   * is on and the book has chapters; null means media controls show normal progress.
+   */
+  fun getChapterProgressBounds(): Pair<Long, Long>? {
+    if (DeviceManager.deviceData.deviceSettings?.androidAutoChapterProgress != true) return null
+    if (currentPlaybackSession == null || !this::currentPlayer.isInitialized) return null
+    val chapter = getCurrentBookChapter() ?: return null
+    if (chapter.endMs <= chapter.startMs) return null
+    return Pair(chapter.startMs, chapter.endMs)
+  }
+
+  private fun sessionPlayer(player: Player?): Player? {
+    return player?.let { ChapterProgressPlayer(it, this) }
+  }
+
+  // Refreshes media session duration/position when the chapter changes (or the setting is
+  // toggled) so Android Auto's progress bar moves to the new chapter
+  private val chapterProgressHandler = Handler(Looper.getMainLooper())
+  private var lastChapterProgressStart: Long? = null
+  private val chapterProgressTick: Runnable =
+          object : Runnable {
+            override fun run() {
+              try {
+                val chapterStart = getChapterProgressBounds()?.first ?: -1L
+                if (chapterStart != lastChapterProgressStart) {
+                  lastChapterProgressStart = chapterStart
+                  mediaSessionConnector.invalidateMediaSessionMetadata()
+                  mediaSessionConnector.invalidateMediaSessionPlaybackState()
+                }
+              } catch (e: Exception) {
+                Log.e(tag, "Chapter progress update failed", e)
+              }
+              chapterProgressHandler.postDelayed(this, 1000L)
+            }
+          }
 
   fun getEndTimeOfChapterOrTrack(): Long? {
     return getCurrentBookChapter()?.endMs ?: currentPlaybackSession?.getCurrentTrackEndTime()

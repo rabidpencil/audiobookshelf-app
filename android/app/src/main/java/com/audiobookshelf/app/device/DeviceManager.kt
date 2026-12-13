@@ -89,6 +89,13 @@ object DeviceManager {
       deviceData.deviceSettings?.androidAutoBrowseSeriesSequenceOrder =
               AndroidAutoBrowseSeriesSequenceOrderSetting.ASC
     }
+    // Custom build settings (auto-download on play, chapter progress on media controls)
+    if (deviceData.deviceSettings?.autoDownloadOnPlay == null) {
+      deviceData.deviceSettings?.autoDownloadOnPlay = false
+    }
+    if (deviceData.deviceSettings?.androidAutoChapterProgress == null) {
+      deviceData.deviceSettings?.androidAutoChapterProgress = false
+    }
   }
 
   /**

@@ -85,8 +85,12 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
   }
 
   override fun onSeekTo(pos: Long) {
-    val currentTrackStartOffset = playerNotificationService.getCurrentTrackStartOffsetMs()
-    playerNotificationService.seekPlayer(currentTrackStartOffset + pos)
+    // Position comes from the media session's progress bar, which is chapter-relative when the
+    // chapter progress setting is on (see ChapterProgressPlayer), otherwise file-relative
+    val positionOffset =
+            playerNotificationService.getChapterProgressBounds()?.first
+                    ?: playerNotificationService.getCurrentTrackStartOffsetMs()
+    playerNotificationService.seekPlayer(positionOffset + pos)
   }
 
   private fun onChangeSpeed() {
