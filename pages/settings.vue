@@ -159,6 +159,13 @@
       <p class="pl-4">{{ $strings.LabelAutoDownloadOnPlay }}</p>
       <span class="material-symbols text-xl ml-2" @click.stop="showInfo('autoDownloadOnPlay')">info</span>
     </div>
+    <div class="flex items-center py-3">
+      <div class="w-10 flex justify-center" @click="toggleAutoRemoveFinishedDownloads">
+        <ui-toggle-switch v-model="settings.autoRemoveFinishedDownloads" @input="saveSettings" />
+      </div>
+      <p class="pl-4">{{ $strings.LabelAutoRemoveFinishedDownloads }}</p>
+      <span class="material-symbols text-xl ml-2" @click.stop="showInfo('autoRemoveFinishedDownloads')">info</span>
+    </div>
     <div class="py-3 flex items-center">
       <p class="pr-4 w-36">{{ $strings.LabelStreamingUsingCellular }}</p>
       <div @click.stop="showStreamingUsingCellularOptions">
@@ -239,6 +246,7 @@ export default {
         androidAutoBrowseLimitForGrouping: 100,
         androidAutoBrowseSeriesSequenceOrder: 'ASC',
         autoDownloadOnPlay: false,
+        autoRemoveFinishedDownloads: false,
         androidAutoChapterProgress: false
       },
       theme: 'dark',
@@ -279,6 +287,10 @@ export default {
         autoDownloadOnPlay: {
           name: this.$strings.LabelAutoDownloadOnPlay,
           message: this.$strings.LabelAutoDownloadOnPlayHelp
+        },
+        autoRemoveFinishedDownloads: {
+          name: this.$strings.LabelAutoRemoveFinishedDownloads,
+          message: this.$strings.LabelAutoRemoveFinishedDownloadsHelp
         },
         androidAutoChapterProgress: {
           name: this.$strings.LabelAndroidAutoChapterProgress,
@@ -635,6 +647,10 @@ export default {
       this.settings.autoDownloadOnPlay = !this.settings.autoDownloadOnPlay
       this.saveSettings()
     },
+    toggleAutoRemoveFinishedDownloads() {
+      this.settings.autoRemoveFinishedDownloads = !this.settings.autoRemoveFinishedDownloads
+      this.saveSettings()
+    },
     toggleAndroidAutoChapterProgress() {
       this.settings.androidAutoChapterProgress = !this.settings.androidAutoChapterProgress
       this.saveSettings()
@@ -704,6 +720,7 @@ export default {
       this.settings.androidAutoBrowseLimitForGrouping = deviceSettings.androidAutoBrowseLimitForGrouping
       this.settings.androidAutoBrowseSeriesSequenceOrder = deviceSettings.androidAutoBrowseSeriesSequenceOrder || 'ASC'
       this.settings.autoDownloadOnPlay = !!deviceSettings.autoDownloadOnPlay
+      this.settings.autoRemoveFinishedDownloads = !!deviceSettings.autoRemoveFinishedDownloads
       this.settings.androidAutoChapterProgress = !!deviceSettings.androidAutoChapterProgress
     },
     async init() {

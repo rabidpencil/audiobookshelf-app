@@ -93,6 +93,9 @@ object DeviceManager {
     if (deviceData.deviceSettings?.autoDownloadOnPlay == null) {
       deviceData.deviceSettings?.autoDownloadOnPlay = false
     }
+    if (deviceData.deviceSettings?.autoRemoveFinishedDownloads == null) {
+      deviceData.deviceSettings?.autoRemoveFinishedDownloads = false
+    }
     if (deviceData.deviceSettings?.androidAutoChapterProgress == null) {
       deviceData.deviceSettings?.androidAutoChapterProgress = false
     }

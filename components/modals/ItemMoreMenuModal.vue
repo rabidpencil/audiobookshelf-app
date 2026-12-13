@@ -322,17 +322,47 @@ export default {
           if (localMediaProgress) {
             this.$store.commit('globals/updateLocalMediaProgress', localMediaProgress)
           }
+          // Only remove once the server has the finished state, so it isn't lost
+          if (isFinished && payload.server) await this.autoRemoveFinishedDownload()
         }
       } else {
         const updatePayload = {
           isFinished: !this.userIsFinished
         }
-        await this.$nativeHttp.patch(`/api/me/progress/${this.serverLibraryItemId}`, updatePayload).catch((error) => {
-          console.error('Failed', error)
-          this.$toast.error(updatePayload.isFinished ? this.$strings.ToastItemMarkedAsFinishedFailed : this.$strings.ToastItemMarkedAsNotFinishedFailed)
-        })
+        const updated = await this.$nativeHttp
+          .patch(`/api/me/progress/${this.serverLibraryItemId}`, updatePayload)
+          .then(() => true)
+          .catch((error) => {
+            console.error('Failed', error)
+            this.$toast.error(updatePayload.isFinished ? this.$strings.ToastItemMarkedAsFinishedFailed : this.$strings.ToastItemMarkedAsNotFinishedFailed)
+            return false
+          })
+        if (updated && updatePayload.isFinished) await this.autoRemoveFinishedDownload()
       }
       this.$emit('update:processing', false)
+    },
+    /**
+     * "Remove downloads when marked finished" setting: delete this book's downloaded copy.
+     * Skipped while that copy is the one playing.
+     */
+    async autoRemoveFinishedDownload() {
+      if (!this.$store.state.deviceData?.deviceSettings?.autoRemoveFinishedDownloads) return
+      if (this.isPodcast || !this.localLibraryItem) return
+      const playingLocalId = this.$store.state.currentPlaybackSession?.localLibraryItem?.id
+      if (playingLocalId && playingLocalId === this.localLibraryItemId) return
+
+      const res = await AbsFileSystem.deleteItem(this.localLibraryItem)
+      if (!res?.success) {
+        this.$toast.error('Failed to remove download')
+        return
+      }
+      this.$toast.success(this.$strings.ToastFinishedDownloadRemoved)
+      if (this.isLocal) {
+        if (this.serverLibraryItemId) this.$router.replace(`/item/${this.serverLibraryItemId}`)
+        else this.$router.replace('/bookshelf')
+      } else {
+        this.$delete(this.libraryItem, 'localLibraryItem')
+      }
     },
     async toggleEpisodeFinished() {
       await this.$hapticsImpact()

@@ -174,6 +174,7 @@ data class DeviceSettings(
         var androidAutoBrowseLimitForGrouping: Int,
         var androidAutoBrowseSeriesSequenceOrder: AndroidAutoBrowseSeriesSequenceOrderSetting,
         var autoDownloadOnPlay: Boolean = false,
+        var autoRemoveFinishedDownloads: Boolean = false,
         var androidAutoChapterProgress: Boolean = false
 ) {
   companion object {
@@ -205,6 +206,7 @@ data class DeviceSettings(
               androidAutoBrowseLimitForGrouping = 100,
               androidAutoBrowseSeriesSequenceOrder = AndroidAutoBrowseSeriesSequenceOrderSetting.ASC,
               autoDownloadOnPlay = false,
+              autoRemoveFinishedDownloads = false,
               androidAutoChapterProgress = false
       )
     }
