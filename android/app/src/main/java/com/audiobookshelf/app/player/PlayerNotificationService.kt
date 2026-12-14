@@ -313,17 +313,29 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       val metadata =
               currentPlaybackSession?.getMediaMetadataCompat(ctx)
                       ?: MediaMetadataCompat.Builder().build()
+      val builder = MediaMetadataCompat.Builder(metadata)
+      // Car / lock screen lines: book title, current chapter, author. "(Unabridged)" trimmed.
+      metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE)?.let { title ->
+        val shortTitle = title.replace(UNABRIDGED_SUFFIX, "")
+        builder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, shortTitle)
+        builder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, shortTitle)
+      }
+      val chapterTitle =
+              if (this@PlayerNotificationService::currentPlayer.isInitialized) getCurrentBookChapter()?.title?.trim()
+              else null
+      if (!chapterTitle.isNullOrEmpty()) {
+        val author = metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE)
+        builder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, chapterTitle)
+        builder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, author)
+      }
       val chapterBounds = getChapterProgressBounds()
       if (chapterBounds != null) {
-        MediaMetadataCompat.Builder(metadata)
-                .putLong(
-                        MediaMetadataCompat.METADATA_KEY_DURATION,
-                        chapterBounds.second - chapterBounds.first
-                )
-                .build()
-      } else {
-        metadata
+        builder.putLong(
+                MediaMetadataCompat.METADATA_KEY_DURATION,
+                chapterBounds.second - chapterBounds.first
+        )
       }
+      builder.build()
     }
     val queueNavigator: TimelineQueueNavigator =
             object : TimelineQueueNavigator(mediaSession) {
@@ -847,6 +859,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
    * Start and end (ms, book time) of the current chapter when the "chapter progress" setting
    * is on and the book has chapters; null means media controls show normal progress.
    */
+  private val UNABRIDGED_SUFFIX = Regex("""\s*\(unabridged\)\s*$""", RegexOption.IGNORE_CASE)
+
   fun getChapterProgressBounds(): Pair<Long, Long>? {
     if (DeviceManager.deviceData.deviceSettings?.androidAutoChapterProgress != true) return null
     if (currentPlaybackSession == null || !this::currentPlayer.isInitialized) return null
@@ -862,14 +876,16 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   // Refreshes media session duration/position when the chapter changes (or the setting is
   // toggled) so Android Auto's progress bar moves to the new chapter
   private val chapterProgressHandler = Handler(Looper.getMainLooper())
-  private var lastChapterProgressStart: Long? = null
+  private var lastChapterProgressKey: String? = null
   private val chapterProgressTick: Runnable =
           object : Runnable {
             override fun run() {
               try {
-                val chapterStart = getChapterProgressBounds()?.first ?: -1L
-                if (chapterStart != lastChapterProgressStart) {
-                  lastChapterProgressStart = chapterStart
+                val chapterKey =
+                        if (currentPlaybackSession == null || !this@PlayerNotificationService::currentPlayer.isInitialized) ""
+                        else "${getChapterProgressBounds() != null}:${getCurrentBookChapter()?.startMs}"
+                if (chapterKey != lastChapterProgressKey) {
+                  lastChapterProgressKey = chapterKey
                   mediaSessionConnector.invalidateMediaSessionMetadata()
                   mediaSessionConnector.invalidateMediaSessionPlaybackState()
                 }
