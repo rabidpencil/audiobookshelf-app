@@ -16,9 +16,11 @@
 
 <script>
 import { CapacitorHttp } from '@capacitor/core'
-import { AbsLogger } from '@/plugins/capacitor'
+import { AbsLogger, AbsUpdater } from '@/plugins/capacitor'
+import absCustomUpdate from '@/mixins/absCustomUpdate'
 
 export default {
+  mixins: [absCustomUpdate],
   data() {
     return {
       inittingLibraries: false,
@@ -112,6 +114,20 @@ export default {
     }
   },
   methods: {
+    async checkForAbsCustomUpdate() {
+      if (this.$platform !== 'android') return
+      try {
+        const update = await AbsUpdater.checkForUpdate()
+        if (!update?.updateAvailable) return
+        // Only ask once per new build; the settings page can still install it later
+        const askedKey = 'absCustomUpdateAskedBuild'
+        if (localStorage.getItem(askedKey) === String(update.latestBuild)) return
+        localStorage.setItem(askedKey, String(update.latestBuild))
+        await this.absCustomPromptForUpdate(update)
+      } catch (error) {
+        console.warn('[default] ABS Custom update check failed', error)
+      }
+    },
     initialStream(stream) {
       if (this.$refs.streamContainer?.audioPlayerReady) {
         this.$refs.streamContainer.streamOpen(stream)
@@ -382,6 +398,8 @@ export default {
 
       AbsLogger.info({ tag: 'default', message: 'mounted: fully initialized' })
       this.$eventBus.$emit('abs-ui-ready')
+
+      setTimeout(() => this.checkForAbsCustomUpdate(), 3000)
     }
   },
   beforeDestroy() {

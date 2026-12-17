@@ -196,6 +196,18 @@
       </div>
     </template>
 
+    <!-- ABS Custom: in-app updates -->
+    <template v-if="isAndroid">
+      <p class="uppercase text-xs font-semibold text-fg-muted mb-2 mt-10">{{ $strings.HeaderAbsCustomUpdates }}</p>
+      <p class="py-1 text-sm text-fg-muted">{{ $getString('LabelAbsCustomBuild', [absCustomBuild]) }}</p>
+      <p v-if="absCustomStatus" class="py-1 text-sm">{{ absCustomStatus }}</p>
+      <div class="flex flex-wrap items-center py-2">
+        <ui-btn small :loading="absCustomChecking" class="mr-2 mb-2" @click="absCustomCheckClick">{{ $strings.ButtonAbsCustomCheckForUpdates }}</ui-btn>
+        <ui-btn v-if="absCustomUpdate && absCustomUpdate.updateAvailable" small color="success" class="mr-2 mb-2" @click="absCustomInstallUpdate(absCustomUpdate)">{{ $getString('ButtonAbsCustomInstallBuild', [absCustomUpdate.latestBuild]) }}</ui-btn>
+      </div>
+      <p class="py-1 text-sm underline cursor-pointer" @click="absCustomOpenReleasesPage(absCustomReleasesPageUrl)">{{ $strings.ButtonAbsCustomOpenDownloadPage }}</p>
+    </template>
+
     <div v-show="loading" class="w-full h-full absolute top-0 left-0 flex items-center justify-center z-10">
       <ui-loading-indicator />
     </div>
@@ -209,11 +221,18 @@
 <script>
 import { Dialog } from '@capacitor/dialog'
 import jumpLabelMixin from '@/mixins/jumpLabel'
+import absCustomUpdate from '@/mixins/absCustomUpdate'
+import { AbsUpdater } from '@/plugins/capacitor'
 
 export default {
-  mixins: [jumpLabelMixin],
+  mixins: [jumpLabelMixin, absCustomUpdate],
   data() {
     return {
+      absCustomBuild: 0,
+      absCustomChecking: false,
+      absCustomStatus: '',
+      absCustomUpdate: null,
+      absCustomReleasesPageUrl: null,
       loading: false,
       deviceData: null,
       showMoreMenuDialog: false,
@@ -389,6 +408,9 @@ export default {
     },
     isiOS() {
       return this.$platform === 'ios'
+    },
+    isAndroid() {
+      return this.$platform === 'android'
     },
     jumpForwardSecondsOptions() {
       return this.$store.state.globals.jumpForwardSecondsOptions || []
@@ -723,7 +745,28 @@ export default {
       this.settings.autoRemoveFinishedDownloads = !!deviceSettings.autoRemoveFinishedDownloads
       this.settings.androidAutoChapterProgress = !!deviceSettings.androidAutoChapterProgress
     },
+    async absCustomCheckClick() {
+      this.absCustomChecking = true
+      this.absCustomStatus = ''
+      try {
+        const update = await AbsUpdater.checkForUpdate()
+        this.absCustomUpdate = update
+        if (update.releasesPageUrl) this.absCustomReleasesPageUrl = update.releasesPageUrl
+        this.absCustomStatus = update.updateAvailable ? this.$getString('MessageAbsCustomBuildAvailable', [update.latestBuild]) : this.$strings.MessageAbsCustomUpToDate
+      } catch (error) {
+        this.absCustomStatus = error?.message || this.$strings.ToastAbsCustomUpdateFailed
+      }
+      this.absCustomChecking = false
+    },
     async init() {
+      if (this.isAndroid) {
+        AbsUpdater.getBuildInfo()
+          .then((info) => {
+            this.absCustomBuild = info.currentBuild
+            this.absCustomReleasesPageUrl = info.releasesPageUrl
+          })
+          .catch(() => {})
+      }
       this.loading = true
       this.theme = (await this.$localStore.getTheme()) || 'dark'
       this.deviceData = await this.$db.getDeviceData()

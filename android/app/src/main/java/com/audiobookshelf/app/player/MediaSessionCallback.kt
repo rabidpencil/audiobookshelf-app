@@ -19,22 +19,16 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPrepare() {
     Log.d(tag, "ON PREPARE MEDIA SESSION COMPAT")
-    playerNotificationService.mediaManager.getFirstItem()?.let { li ->
-      playerNotificationService.mediaManager.play(li, null, playerNotificationService.getPlayItemRequestPayload(false)) {
-        if (it == null) {
-          Log.e(tag, "Failed to play library item")
-        } else {
-          val playbackRate = playerNotificationService.mediaManager.getSavedPlaybackRate()
-          Handler(Looper.getMainLooper()).post {
-            playerNotificationService.preparePlayer(it,true, playbackRate)
-          }
-        }
-      }
-    }
+    playerNotificationService.resumeMostRecentItem(true)
   }
 
   override fun onPlay() {
     Log.d(tag, "ON PLAY MEDIA SESSION COMPAT")
+    if (playerNotificationService.currentPlaybackSession == null) {
+      // Nothing loaded yet (e.g. the car's play button right after connecting)
+      playerNotificationService.resumeMostRecentItem(true)
+      return
+    }
     playerNotificationService.play()
   }
 
@@ -45,6 +39,10 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPlayFromSearch(query: String?, extras: Bundle?) {
     Log.d(tag, "ON PLAY FROM SEARCH $query")
+    if (query.isNullOrBlank()) { // "Play Audiobookshelf" with no title: resume the latest book
+      playerNotificationService.resumeMostRecentItem(true)
+      return
+    }
     playerNotificationService.mediaManager.getFromSearch(query)?.let { li ->
       playerNotificationService.mediaManager.play(li, null, playerNotificationService.getPlayItemRequestPayload(false)) {
         if (it == null) {
@@ -118,7 +116,8 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
     var podcastEpisode: PodcastEpisode? = null
 
     if (mediaId.isNullOrEmpty()) {
-      libraryItemWrapper = playerNotificationService.mediaManager.getFirstItem()
+      playerNotificationService.resumeMostRecentItem(true)
+      return
     } else {
       val libraryItemWithEpisode = playerNotificationService.mediaManager.getPodcastWithEpisodeByEpisodeId(mediaId)
       if (libraryItemWithEpisode != null) {

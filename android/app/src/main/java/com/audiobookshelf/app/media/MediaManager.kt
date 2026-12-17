@@ -960,6 +960,93 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
     }
   }
 
+  /**
+   * Re-fetch the user's in-progress items from the server, replacing the cached list.
+   * The cache otherwise lives as long as the service, so a book finished or started on
+   * the phone since then would not show up (or would still show up) in Android Auto.
+   */
+  fun refreshItemsInProgress(cb: (itemsInProgress: List<ItemInProgress>, isFresh: Boolean) -> Unit) {
+    if (!DeviceManager.isConnectedToServer || !DeviceManager.checkConnectivity(ctx)) {
+      cb(serverItemsInProgress, false)
+      return
+    }
+    apiHandler.getAllItemsInProgressOrNull { itemsInProgress ->
+      if (itemsInProgress == null) { // Request failed, keep what we had
+        cb(serverItemsInProgress, false)
+        return@getAllItemsInProgressOrNull
+      }
+      serverItemsInProgress = itemsInProgress.filter {
+        val libraryItem = it.libraryItemWrapper as LibraryItem
+        libraryItem.checkHasTracks()
+      }
+      serverItemsInProgress.forEach {
+        val libraryItem = it.libraryItemWrapper as LibraryItem
+        if (serverLibraryItems.find { li -> li.id == libraryItem.id } == null) {
+          serverLibraryItems.add(libraryItem)
+        }
+        if (it.episode != null) {
+          podcastEpisodeLibraryItemMap[it.episode.id] = LibraryItemWithEpisode(it.libraryItemWrapper, it.episode)
+        }
+      }
+      cb(serverItemsInProgress, true)
+    }
+  }
+
+  /**
+   * The item the user most recently listened to and has not finished, used when Android Auto
+   * (or a "play" command with nothing selected) asks to resume. Compares fresh server progress
+   * with progress saved on this device for downloaded books, so it works offline too.
+   * Falls back to [getFirstItem] when nothing in progress is found.
+   */
+  fun getMostRecentItem(cb: (LibraryItemWrapper?, PodcastEpisode?) -> Unit) {
+    val currentConfigId = DeviceManager.serverConnectionConfig?.id
+    val localProgress =
+            DeviceManager.dbManager.getAllLocalMediaProgress()
+                    .filter {
+                      !it.isFinished && it.localEpisodeId == null &&
+                              (currentConfigId == null || it.serverConnectionConfigId == null || it.serverConnectionConfigId == currentConfigId)
+                    }
+                    .maxByOrNull { it.lastUpdate }
+
+    val pick: (ItemInProgress?) -> Unit = pick@{ serverItem ->
+      val serverTime = serverItem?.progressLastUpdate ?: -1L
+      val localTime = localProgress?.lastUpdate ?: -1L
+
+      if (serverItem != null && serverTime >= localTime) {
+        val serverLibraryItem = serverItem.libraryItemWrapper as LibraryItem
+        // Play the downloaded copy when there is one, like the phone app does
+        val downloaded =
+                if (serverItem.episode == null) DeviceManager.dbManager.getLocalLibraryItemByLId(serverLibraryItem.id) else null
+        if (downloaded != null && downloaded.media.getAudioTracks().isNotEmpty()) {
+          Log.d(tag, "getMostRecentItem: ${serverLibraryItem.title} (downloaded copy)")
+          cb(downloaded, null)
+        } else {
+          Log.d(tag, "getMostRecentItem: ${serverLibraryItem.title}")
+          cb(serverItem.libraryItemWrapper, serverItem.episode)
+        }
+        return@pick
+      }
+
+      if (localProgress != null) {
+        val localItem = DeviceManager.dbManager.getLocalLibraryItem(localProgress.localLibraryItemId)
+        if (localItem != null && localItem.media.getAudioTracks().isNotEmpty()) {
+          Log.d(tag, "getMostRecentItem: ${localItem.title} (local progress)")
+          cb(localItem, null)
+          return@pick
+        }
+      }
+
+      Log.d(tag, "getMostRecentItem: nothing in progress, using first item")
+      cb(getFirstItem(), null)
+    }
+
+    // Only trust a fresh server list; the cached one may be out of date (offline or request
+    // failed), in which case only progress saved on this device is used
+    refreshItemsInProgress { itemsInProgress, isFresh ->
+      pick(if (isFresh) itemsInProgress.maxByOrNull { it.progressLastUpdate } else null)
+    }
+  }
+
   fun getPodcastWithEpisodeByEpisodeId(id:String) : LibraryItemWithEpisode? {
     return if (id.startsWith("local")) {
       DeviceManager.dbManager.getLocalLibraryItemWithEpisode(id)

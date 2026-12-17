@@ -12,6 +12,8 @@ on:
 jobs:
   main:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish ABS Custom builds as GitHub releases
     steps:
       - name: checkout sources
         uses: actions/checkout@v3
@@ -66,3 +68,20 @@ jobs:
         with:
           name: audiobookshelf-apk
           path: android/app/build/outputs/apk/debug/*.apk
+
+      # ABS Custom: publish each build of the custom-features branch as a release, so the
+      # app's updater (and the download page) can get the APK directly instead of a zip
+      - name: publish ABS Custom release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/custom-features'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          cp android/app/build/outputs/apk/debug/*.apk ABS-Custom.apk
+          git log -1 --pretty=%B > release-notes.txt
+          gh release create "abs-custom-${RUN_NUMBER}" ABS-Custom.apk \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "ABS Custom build ${RUN_NUMBER}" \
+            --notes-file release-notes.txt \
+            --latest

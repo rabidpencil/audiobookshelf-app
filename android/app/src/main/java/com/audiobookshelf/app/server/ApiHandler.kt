@@ -590,6 +590,23 @@ class ApiHandler(var ctx:Context) {
     }
   }
 
+  /** Like [getAllItemsInProgress] but passes null when the request fails. */
+  fun getAllItemsInProgressOrNull(cb: (List<ItemInProgress>?) -> Unit) {
+    getRequest("/api/me/items-in-progress", null, null) {
+      if (!it.has("libraryItems")) {
+        cb(null)
+        return@getRequest
+      }
+      val items = mutableListOf<ItemInProgress>()
+      val array = it.getJSONArray("libraryItems")
+      for (i in 0 until array.length()) {
+        val jsobj = array.get(i) as JSONObject
+        items.add(ItemInProgress.makeFromServerObject(jsobj, jacksonMapper))
+      }
+      cb(items)
+    }
+  }
+
   fun playLibraryItem(libraryItemId:String, episodeId:String?, playItemRequestPayload:PlayItemRequestPayload, cb: (PlaybackSession?) -> Unit) {
     val payload = JSObject(jacksonMapper.writeValueAsString(playItemRequestPayload))
 

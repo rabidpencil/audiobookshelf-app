@@ -612,12 +612,13 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   private fun setMediaSessionConnectorCustomActions(playbackSession: PlaybackSession) {
     val mediaItems = playbackSession.getMediaItems(ctx)
     val customActionProviders =
-            mutableListOf(
+            mutableListOf<CustomActionProvider>(
                     JumpBackwardCustomActionProvider(),
-                    JumpForwardCustomActionProvider(),
-                    ChangePlaybackSpeedCustomActionProvider() // Will be pushed to far left
+                    JumpForwardCustomActionProvider()
             )
-    if (playbackSession.mediaPlayer != PLAYER_CAST && mediaItems.size > 1) {
+    // Previous/next buttons skip by chapter when the book has chapters, otherwise by file.
+    // Listed before the speed button so they get a slot ahead of it when space is short.
+    if (playbackSession.mediaPlayer != PLAYER_CAST && (playbackSession.chapters.size > 1 || mediaItems.size > 1)) {
       customActionProviders.addAll(
               listOf(
                       SkipBackwardCustomActionProvider(),
@@ -625,6 +626,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
               )
       )
     }
+    customActionProviders.add(ChangePlaybackSpeedCustomActionProvider())
     mediaSessionConnector.setCustomActionProviders(*customActionProviders.toTypedArray())
   }
 
@@ -1062,11 +1064,57 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
   }
 
+  /**
+   * Start the book the user most recently listened to (see [MediaManager.getMostRecentItem]).
+   * Used when Android Auto or a voice command asks to play without naming anything.
+   */
+  fun resumeMostRecentItem(playWhenReady: Boolean) {
+    mediaManager.getMostRecentItem { libraryItemWrapper, episode ->
+      if (libraryItemWrapper == null) {
+        Log.w(tag, "resumeMostRecentItem: nothing to play")
+        return@getMostRecentItem
+      }
+      mediaManager.play(libraryItemWrapper, episode, getPlayItemRequestPayload(false)) {
+        if (it == null) {
+          Log.e(tag, "resumeMostRecentItem: Failed to play library item")
+        } else {
+          val playbackRate = mediaManager.getSavedPlaybackRate()
+          Handler(Looper.getMainLooper()).post { preparePlayer(it, playWhenReady, playbackRate) }
+        }
+      }
+    }
+  }
+
   fun skipToPrevious() {
+    val chapters = currentPlaybackSession?.chapters ?: emptyList()
+    if (chapters.size > 1) {
+      val currentTime = getCurrentTime()
+      val currentIndex = chapters.indexOfFirst { currentTime >= it.startMs && currentTime < it.endMs }
+      if (currentIndex < 0) {
+        seekPlayer(0L)
+        return
+      }
+      // Same as the phone player: more than 4 seconds in goes to the start of this chapter,
+      // otherwise to the start of the previous one
+      val chapterStart = chapters[currentIndex].startMs
+      if (currentTime - chapterStart > 4000L || currentIndex == 0) {
+        seekPlayer(chapterStart)
+      } else {
+        seekPlayer(chapters[currentIndex - 1].startMs)
+      }
+      return
+    }
     currentPlayer.seekToPrevious()
   }
 
   fun skipToNext() {
+    val chapters = currentPlaybackSession?.chapters ?: emptyList()
+    if (chapters.size > 1) {
+      val currentTime = getCurrentTime()
+      val nextChapter = chapters.firstOrNull { it.startMs > currentTime }
+      if (nextChapter != null) seekPlayer(nextChapter.startMs)
+      return
+    }
     currentPlayer.seekToNext()
   }
 
@@ -1262,6 +1310,15 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       if (mediaManager.checkResetServerItems()) {
         AbsLogger.info(tag, "onGetRoot: Reset Android Auto server items cache (${DeviceManager.serverConnectionConfigString})")
         forceReloadingAndroidAuto = true
+      } else if (this::browseTree.isInitialized) {
+        // Already loaded earlier: refresh "Continue listening" so books finished or started
+        // on the phone since then are shown correctly
+        mediaManager.refreshItemsInProgress { _, isFresh ->
+          if (isFresh) {
+            notifyChildrenChanged("/")
+            notifyChildrenChanged(CONTINUE_ROOT)
+          }
+        }
       }
 
       isAndroidAuto = true

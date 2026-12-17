@@ -39,6 +39,9 @@ android {
     versionCode 121
     versionName "0.14.2-beta"
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    // ABS Custom: build number (the GitHub Actions run number) and repo used by the in-app updater
+    buildConfigField "int", "CUSTOM_BUILD_NUMBER", (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    buildConfigField "String", "UPDATE_REPO", "\"" + (System.getenv("GITHUB_REPOSITORY") ?: "rabidpencil/audiobookshelf-app") + "\""
     manifestPlaceholders = [
       "appAuthRedirectScheme": "com.audiobookshelf.app"
     ]
