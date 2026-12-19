@@ -453,6 +453,31 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           playWhenReady: Boolean,
           playbackRate: Float?
   ) {
+    // ABS Custom: when switching books from Android Auto, a media button or auto-resume, the
+    // progress syncer was left holding the previous book's session, so the new book's position
+    // was saved as the previous book's progress. Save the previous book's real position and
+    // detach it first (the phone UI already does this before calling here).
+    val syncerSessionId = mediaProgressSyncer.currentSessionId
+    if (syncerSessionId.isNotEmpty() && syncerSessionId != playbackSession.id) {
+      if (mediaProgressSyncer.listeningTimerRunning) {
+        AbsLogger.info("PlayerNotificationService", "preparePlayer: Saving progress of previous session before switching to ${playbackSession.displayTitle}")
+        mediaProgressSyncer.stop {
+          PlayerListener.lazyIsPlaying = false
+          Handler(Looper.getMainLooper()).post { preparePlayerNow(playbackSession, playWhenReady, playbackRate) }
+        }
+        return
+      }
+      // Paused: its progress was already saved when it paused
+      mediaProgressSyncer.reset()
+    }
+    preparePlayerNow(playbackSession, playWhenReady, playbackRate)
+  }
+
+  private fun preparePlayerNow(
+          playbackSession: PlaybackSession,
+          playWhenReady: Boolean,
+          playbackRate: Float?
+  ) {
     if (!isStarted) {
       Log.i(tag, "preparePlayer: foreground service not started - Starting service --")
       Intent(ctx, PlayerNotificationService::class.java).also { intent ->
