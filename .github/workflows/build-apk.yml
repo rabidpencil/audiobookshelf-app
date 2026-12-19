@@ -43,9 +43,10 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            mkdir -p ~/.android
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
-            echo "Using fixed signing key from DEBUG_KEYSTORE_BASE64"
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/abs-custom.keystore"
+            echo "ABS_CUSTOM_KEYSTORE=$RUNNER_TEMP/abs-custom.keystore" >> "$GITHUB_ENV"
+            echo "Keystore from DEBUG_KEYSTORE_BASE64:"
+            keytool -list -v -keystore "$RUNNER_TEMP/abs-custom.keystore" -storepass android -alias androiddebugkey | grep "SHA256:"
           else
             echo "DEBUG_KEYSTORE_BASE64 not set - using a random debug key"
           fi
@@ -53,8 +54,19 @@ jobs:
       - name: build Android app
         run: ./android/gradlew assembleDebug -p android --no-daemon
 
-      - name: show signing key fingerprint
-        run: keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA256:" || true
+      # Fails the build if the APK isn't signed with the ABS Custom key, so a build that
+      # couldn't install as an update is never published
+      - name: check signing key
+        env:
+          EXPECTED_SHA256: 93b41c483d26cef54029584f450b5c4f96621e382d01e35362530678b755ec0d
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          actual=$("$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep -m1 "SHA-256 digest" | awk '{print $NF}')
+          echo "APK signed with SHA-256 $actual"
+          if [ -n "$ABS_CUSTOM_KEYSTORE" ] && [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::APK is not signed with the ABS Custom key (expected $EXPECTED_SHA256)"
+            exit 1
+          fi
 
       - name: rename apk
         working-directory: android/app/build/outputs/apk/debug/

@@ -51,6 +51,19 @@ android {
       ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
   }
+  // ABS Custom: sign every build with the same key (from the DEBUG_KEYSTORE_BASE64 secret, see
+  // .github/workflows/build-apk.yml) so new builds install over the old one and keep its data
+  signingConfigs {
+    debug {
+      def absCustomKeystore = System.getenv("ABS_CUSTOM_KEYSTORE")
+      if (absCustomKeystore) {
+        storeFile file(absCustomKeystore)
+        storePassword "android"
+        keyAlias "androiddebugkey"
+        keyPassword "android"
+      }
+    }
+  }
   buildTypes {
     debug {
       applicationIdSuffix ".debug"
