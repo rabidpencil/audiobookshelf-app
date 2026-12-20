@@ -909,6 +909,11 @@ export default {
       if (!data.value || isNaN(data.value)) return
       this.currentPlaybackRate = Number(data.value)
       this.updateTimestamp()
+      // ABS Custom: keep the saved setting in step with speed changes made in Android Auto, so a
+      // later settings save from the phone doesn't put back the old speed
+      if (this.$store.getters['user/getUserSetting']('playbackRate') !== this.currentPlaybackRate) {
+        this.$store.dispatch('user/updateUserSettings', { playbackRate: this.currentPlaybackRate })
+      }
     },
     async init() {
       await this.loadPlayerSettings()

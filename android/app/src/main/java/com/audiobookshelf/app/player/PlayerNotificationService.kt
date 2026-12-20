@@ -121,6 +121,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   var currentPlaybackSession: PlaybackSession? = null
   private var initialPlaybackRate: Float? = null
+  private lateinit var chapterQueueNavigator: ChapterQueueNavigator
 
   private val metadataScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
   private var metadataArtJob: Job? = null
@@ -337,73 +338,11 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       }
       builder.build()
     }
-    val queueNavigator: TimelineQueueNavigator =
-            object : TimelineQueueNavigator(mediaSession) {
-              override fun getSupportedQueueNavigatorActions(player: Player): Long {
-                return PlaybackStateCompat.ACTION_PLAY_PAUSE or
-                        PlaybackStateCompat.ACTION_PLAY or
-                        PlaybackStateCompat.ACTION_PAUSE
-              }
-
-              override fun getMediaDescription(
-                      player: Player,
-                      windowIndex: Int
-              ): MediaDescriptionCompat {
-                if (currentPlaybackSession == null) {
-                  Log.e(tag, "Playback session is not set - returning blank MediaDescriptionCompat")
-                  return MediaDescriptionCompat.Builder().build()
-                }
-
-                val coverUri = currentPlaybackSession!!.getCoverUri(ctx)
-
-
-                var bitmap: Bitmap? = null
-                // Local covers get bitmap
-                // Note: In Android Auto for local cover images, setting the icon uri to a local path does not work (cover is blank)
-                // so we create and set the bitmap here instead of AbMediaDescriptionAdapter
-                if (currentPlaybackSession!!.localLibraryItem?.coverContentUrl != null) {
-                  bitmap =
-                    if (Build.VERSION.SDK_INT < 28) {
-                      MediaStore.Images.Media.getBitmap(ctx.contentResolver, coverUri)
-                    } else {
-                      val source: ImageDecoder.Source =
-                        ImageDecoder.createSource(ctx.contentResolver, coverUri)
-                      ImageDecoder.decodeBitmap(source)
-                    }
-                }
-
-                // Fix for local images crashing on Android 11 for specific devices
-                // https://stackoverflow.com/questions/64186578/android-11-mediastyle-notification-crash/64232958#64232958
-                try {
-                  ctx.grantUriPermission(
-                          "com.android.systemui",
-                          coverUri,
-                          Intent.FLAG_GRANT_READ_URI_PERMISSION
-                  )
-                } catch (error: Exception) {
-                  Log.e(tag, "Grant uri permission error $error")
-                }
-
-                val extra = Bundle()
-                extra.putString(
-                        MediaMetadataCompat.METADATA_KEY_ARTIST,
-                        currentPlaybackSession!!.displayAuthor
-                )
-
-                val mediaDescriptionBuilder =
-                        MediaDescriptionCompat.Builder()
-                                .setExtras(extra)
-                                .setTitle(currentPlaybackSession!!.displayTitle)
-
-                bitmap?.let { mediaDescriptionBuilder.setIconBitmap(it) }
-                  ?: mediaDescriptionBuilder.setIconUri(coverUri)
-
-                return mediaDescriptionBuilder.build()
-              }
-            }
+    // Chapters as the queue (Android Auto's queue list) - see ChapterQueueNavigator
+    chapterQueueNavigator = ChapterQueueNavigator(mediaSession, this)
 
     setMediaSessionConnectorPlaybackActions()
-    mediaSessionConnector.setQueueNavigator(queueNavigator)
+    mediaSessionConnector.setQueueNavigator(chapterQueueNavigator)
     mediaSessionConnector.setPlaybackPreparer(MediaSessionPlaybackPreparer(this))
 
     mediaSession.setCallback(MediaSessionCallback(this))
@@ -499,8 +438,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     isClosed = false
 
     val mediaItems = playbackSession.getMediaItems(ctx)
-    val playbackRateToUse = playbackRate ?: initialPlaybackRate ?: 1f
-    initialPlaybackRate = playbackRate
+    // ABS Custom: always start at the saved speed. Callers could pass 1x when the phone's player
+    // screen hadn't loaded the setting yet, which reset the speed every time playback started.
+    val playbackRateToUse = mediaManager.getSavedPlaybackRate()
+    initialPlaybackRate = playbackRateToUse
 
     // Set actions on Android Auto like jump forward/backward
     setMediaSessionConnectorCustomActions(playbackSession)
@@ -521,6 +462,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
 
     currentPlaybackSession = playbackSession
+    chapterQueueNavigator.publishQueue()
     LibraryItemDownloadStarter.autoDownloadOnPlay(ctx, playbackSession)
     DeviceManager.setLastPlaybackSession(
             playbackSession
@@ -632,6 +574,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
               mediaType
       )
     }
+    // Let the phone's player screen show the speed actually used
+    clientEventEmitter?.onPlaybackSpeedChanged(playbackRateToUse)
   }
 
   private fun setMediaSessionConnectorCustomActions(playbackSession: PlaybackSession) {
@@ -1110,6 +1054,14 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
   }
 
+  /** Jump to the start of chapter [index] (Android Auto queue) and play. */
+  fun skipToChapter(index: Int) {
+    val chapters = currentPlaybackSession?.chapters ?: return
+    if (index < 0 || index >= chapters.size) return
+    seekPlayer(chapters[index].startMs)
+    if (!currentPlayer.isPlaying) play()
+  }
+
   fun skipToPrevious() {
     val chapters = currentPlaybackSession?.chapters ?: emptyList()
     if (chapters.size > 1) {
@@ -1160,7 +1112,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   }
 
   fun setPlaybackSpeed(speed: Float) {
-    mediaManager.userSettingsPlaybackRate = speed
+    mediaManager.setSavedPlaybackRate(speed) // Remember it for the next book / app start
     currentPlayer.setPlaybackSpeed(speed)
 
     // Refresh Android Auto actions

@@ -138,6 +138,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
         val userSettings = JSONObject()
         userSettings.put("playbackRate", newRate.toString().toDouble())
         sharedPrefEditor.putString("userSettings", userSettings.toString())
+        sharedPrefEditor.apply() // ABS Custom: was never saved when no settings existed yet
         userSettingsPlaybackRate = newRate
         Log.d(tag, "Created and saved userSettings JSON from Android Auto with playbackRate=$newRate")
       }

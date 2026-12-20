@@ -70,6 +70,12 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
     playerNotificationService.skipToPrevious()
   }
 
+  // Android Auto queue: chapters (see ChapterQueueNavigator)
+  override fun onSkipToQueueItem(id: Long) {
+    Log.d(tag, "ON SKIP TO QUEUE ITEM $id")
+    playerNotificationService.skipToChapter(id.toInt())
+  }
+
   override fun onSkipToNext() {
     playerNotificationService.skipToNext()
   }
