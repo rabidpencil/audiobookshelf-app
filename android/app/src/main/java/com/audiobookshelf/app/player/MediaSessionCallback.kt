@@ -24,12 +24,8 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPlay() {
     Log.d(tag, "ON PLAY MEDIA SESSION COMPAT")
-    if (playerNotificationService.currentPlaybackSession == null) {
-      // Nothing loaded yet (e.g. the car's play button right after connecting)
-      playerNotificationService.resumeMostRecentItem(true)
-      return
-    }
-    playerNotificationService.play()
+    // Android Auto sends "play" when the car starts; make sure that resumes the right book
+    playerNotificationService.playOrResumeLatest()
   }
 
   override fun onPrepareFromSearch(query: String?, extras: Bundle?) {

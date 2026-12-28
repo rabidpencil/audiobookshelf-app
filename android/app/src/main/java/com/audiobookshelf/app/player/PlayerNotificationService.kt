@@ -430,7 +430,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
             tag,
             "Prepare Player Session Current Time=${playbackSession.currentTime}, Duration=${playbackSession.duration}"
     )
-    if (playbackSession.duration - playbackSession.currentTime < 5) {
+    val wasFinished = playbackSession.duration - playbackSession.currentTime < 5
+    if (wasFinished) {
       Log.d(tag, "Prepare Player Session is finished, so restart it")
       playbackSession.currentTime = 0.0
     }
@@ -463,7 +464,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     currentPlaybackSession = playbackSession
     chapterQueueNavigator.publishQueue()
-    LibraryItemDownloadStarter.autoDownloadOnPlay(ctx, playbackSession)
+    // ABS Custom: don't download a finished book again just because it was started over
+    if (!wasFinished) LibraryItemDownloadStarter.autoDownloadOnPlay(ctx, playbackSession)
     DeviceManager.setLastPlaybackSession(
             playbackSession
     ) // Save playback session to use when app is closed
@@ -1034,11 +1036,67 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   }
 
   /**
+   * ABS Custom: "play" from Android Auto / media buttons. Resumes the loaded book right away after
+   * a short pause. If the loaded book has ended, or playback has been paused a while (the car
+   * starting the next day), it first checks which unfinished book was listened to most recently,
+   * so a book finished on headphones isn't restarted from the beginning in the car.
+   */
+  fun playOrResumeLatest() {
+    val session = currentPlaybackSession
+    if (session == null) {
+      resumeMostRecentItem(true)
+      return
+    }
+    val duration = getDuration()
+    val atEnd =
+            currentPlayer.playbackState == Player.STATE_ENDED ||
+                    (duration > 0 && getCurrentTime() >= duration - 5000L)
+    val pausedSince = PlayerListener.pausedSinceMs
+    val pausedLong = pausedSince > 0 && System.currentTimeMillis() - pausedSince > 10 * 60 * 1000L
+    if (!atEnd && !pausedLong) {
+      play()
+      return
+    }
+
+    mediaManager.getMostRecentItem { libraryItemWrapper, episode, checkedServer ->
+      Handler(Looper.getMainLooper()).post {
+        if (libraryItemWrapper == null) {
+          // Nothing unfinished. If the server confirmed that, the loaded book is finished too
+          // (e.g. marked finished on another device): don't play it. Offline we can't tell.
+          if (atEnd || checkedServer) Log.d(tag, "playOrResumeLatest: loaded book is finished and nothing else is in progress")
+          else play()
+          return@post
+        }
+        val sameBook =
+                (libraryItemWrapper is LocalLibraryItem &&
+                        (libraryItemWrapper.id == session.localLibraryItemId ||
+                                (!libraryItemWrapper.libraryItemId.isNullOrEmpty() &&
+                                        libraryItemWrapper.libraryItemId == session.libraryItemId))) ||
+                        (libraryItemWrapper is LibraryItem && libraryItemWrapper.id == session.libraryItemId)
+        if (sameBook && episode?.id == session.episodeId) {
+          if (atEnd) Log.d(tag, "playOrResumeLatest: loaded book is at its end, not restarting it")
+          else play()
+          return@post
+        }
+        Log.d(tag, "playOrResumeLatest: switching to the most recent unfinished book")
+        mediaManager.play(libraryItemWrapper, episode, getPlayItemRequestPayload(false)) {
+          if (it == null) {
+            Log.e(tag, "playOrResumeLatest: Failed to play library item")
+          } else {
+            val playbackRate = mediaManager.getSavedPlaybackRate()
+            Handler(Looper.getMainLooper()).post { preparePlayer(it, true, playbackRate) }
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Start the book the user most recently listened to (see [MediaManager.getMostRecentItem]).
    * Used when Android Auto or a voice command asks to play without naming anything.
    */
   fun resumeMostRecentItem(playWhenReady: Boolean) {
-    mediaManager.getMostRecentItem { libraryItemWrapper, episode ->
+    mediaManager.getMostRecentItem { libraryItemWrapper, episode, _ ->
       if (libraryItemWrapper == null) {
         Log.w(tag, "resumeMostRecentItem: nothing to play")
         return@getMostRecentItem

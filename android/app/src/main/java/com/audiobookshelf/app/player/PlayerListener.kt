@@ -15,6 +15,9 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
   companion object {
     var lastPauseTime: Long = 0   //ms
     var lazyIsPlaying: Boolean = false
+    // ABS Custom: when playback last paused (0 while playing). Unlike lastPauseTime this isn't
+    // reset by seeking; used to tell a quick pause/resume from resuming later (e.g. the car)
+    var pausedSinceMs: Long = 0
   }
 
   override fun onPlayerError(error: PlaybackException) {
@@ -60,6 +63,7 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     DeviceManager.widgetUpdater?.onPlayerChanged(playerNotificationService)
 
     if (isPlaying) {
+      pausedSinceMs = 0
       Log.d(tag, "SeekBackTime: Player is playing")
       if (lastPauseTime > 0 && DeviceManager.deviceData.deviceSettings?.disableAutoRewind != true) {
         Log.d(tag, "SeekBackTime: playing started now set seek back time $lastPauseTime")
@@ -92,6 +96,7 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
     } else {
       Log.d(tag, "SeekBackTime: Player not playing set last pause time | playbackState=${player.playbackState}")
       lastPauseTime = System.currentTimeMillis()
+      if (pausedSinceMs == 0L) pausedSinceMs = System.currentTimeMillis()
     }
 
     // Start/stop progress sync interval

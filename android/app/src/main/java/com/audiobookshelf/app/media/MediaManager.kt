@@ -999,7 +999,8 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
    * with progress saved on this device for downloaded books, so it works offline too.
    * Falls back to [getFirstItem] when nothing in progress is found.
    */
-  fun getMostRecentItem(cb: (LibraryItemWrapper?, PodcastEpisode?) -> Unit) {
+  // checkedServer: the server's current list was used (so null means nothing is unfinished)
+  fun getMostRecentItem(cb: (LibraryItemWrapper?, PodcastEpisode?, checkedServer: Boolean) -> Unit) {
     val currentConfigId = DeviceManager.serverConnectionConfig?.id
     val localProgress =
             DeviceManager.dbManager.getAllLocalMediaProgress()
@@ -1009,6 +1010,7 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
                     }
                     .maxByOrNull { it.lastUpdate }
 
+    var checkedServer = false
     val pick: (ItemInProgress?) -> Unit = pick@{ serverItem ->
       val serverTime = serverItem?.progressLastUpdate ?: -1L
       val localTime = localProgress?.lastUpdate ?: -1L
@@ -1020,10 +1022,10 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
                 if (serverItem.episode == null) DeviceManager.dbManager.getLocalLibraryItemByLId(serverLibraryItem.id) else null
         if (downloaded != null && downloaded.media.getAudioTracks().isNotEmpty()) {
           Log.d(tag, "getMostRecentItem: ${serverLibraryItem.title} (downloaded copy)")
-          cb(downloaded, null)
+          cb(downloaded, null, checkedServer)
         } else {
           Log.d(tag, "getMostRecentItem: ${serverLibraryItem.title}")
-          cb(serverItem.libraryItemWrapper, serverItem.episode)
+          cb(serverItem.libraryItemWrapper, serverItem.episode, checkedServer)
         }
         return@pick
       }
@@ -1032,18 +1034,20 @@ class MediaManager(private var apiHandler: ApiHandler, var ctx: Context) {
         val localItem = DeviceManager.dbManager.getLocalLibraryItem(localProgress.localLibraryItemId)
         if (localItem != null && localItem.media.getAudioTracks().isNotEmpty()) {
           Log.d(tag, "getMostRecentItem: ${localItem.title} (local progress)")
-          cb(localItem, null)
+          cb(localItem, null, checkedServer)
           return@pick
         }
       }
 
-      Log.d(tag, "getMostRecentItem: nothing in progress, using first item")
-      cb(getFirstItem(), null)
+      // Nothing unfinished: don't start some other book (or a finished one) on its own
+      Log.d(tag, "getMostRecentItem: nothing in progress")
+      cb(null, null, checkedServer)
     }
 
     // Only trust a fresh server list; the cached one may be out of date (offline or request
     // failed), in which case only progress saved on this device is used
     refreshItemsInProgress { itemsInProgress, isFresh ->
+      checkedServer = isFresh
       pick(if (isFresh) itemsInProgress.maxByOrNull { it.progressLastUpdate } else null)
     }
   }
